@@ -1,0 +1,324 @@
+// ============================================================
+// Sistema Unificado MTC/ITC — Schema SQLite
+// (versão sem Docker — roda em arquivo local dev.db)
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// OBS: SQLite não suporta enums. Usamos strings com validação
+// no app. SQLite também não suporta Json — usamos String.
+// ============================================================
+
+model User {
+  id           String      @id @default(cuid())
+  nome         String
+  email        String      @unique
+  senhaHash    String
+  role         String      // ADMIN_MASTER, COORDENACAO, PROFESSOR, FINANCEIRO, MARKETING, SOCIAL, ADMINISTRATIVO, CAPACITADOR
+  environment  String      // MTC | ITC
+  ativo        Boolean     @default(true)
+  avatarUrl    String?
+  telefone     String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  permissoes   Permission[]
+  matriculas   Matricula[]   @relation("MatriculaOperador")
+  frequencias  Frequencia[]  @relation("FrequenciaProfessor")
+  pendencias   Pendencia[]   @relation("PendenciaResponsavel")
+  logs         Log[]
+  jornadas     Jornada[]
+
+  @@index([environment, role])
+  @@map("users")
+}
+
+model Permission {
+  id          String      @id @default(cuid())
+  userId      String
+  modulo      String
+  canView     Boolean     @default(true)
+  canCreate   Boolean     @default(false)
+  canUpdate   Boolean     @default(false)
+  canDelete   Boolean     @default(false)
+  environment String
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, modulo, environment])
+  @@map("permissions")
+}
+
+model Polo {
+  id          String      @id @default(cuid())
+  nome        String
+  cidade      String
+  estado      String
+  environment String
+  ativo       Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  projetos    Projeto[]
+  turmas      Turma[]
+  alunos      Aluno[]
+
+  @@index([environment, estado])
+  @@map("polos")
+}
+
+model Projeto {
+  id          String      @id @default(cuid())
+  nome        String
+  descricao   String?
+  poloId      String
+  environment String
+  ativo       Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  polo        Polo        @relation(fields: [poloId], references: [id])
+  turmas      Turma[]
+
+  @@index([environment, poloId])
+  @@map("projetos")
+}
+
+model Turma {
+  id          String      @id @default(cuid())
+  nome        String
+  codigo      String      @unique
+  poloId      String
+  projetoId   String?
+  environment String
+  anoLetivo   Int
+  ativa       Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  polo        Polo        @relation(fields: [poloId], references: [id])
+  projeto     Projeto?    @relation(fields: [projetoId], references: [id])
+  matriculas  Matricula[]
+  frequencias Frequencia[]
+
+  @@index([environment, anoLetivo])
+  @@map("turmas")
+}
+
+model Aluno {
+  id              String      @id @default(cuid())
+  nome            String
+  cpf             String?     @unique
+  dataNascimento  DateTime?
+  sexo            String?
+  poloId          String?
+  environment     String
+  tokenCadastro   String?     @unique
+  ativo           Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  polo            Polo?       @relation(fields: [poloId], references: [id])
+  responsaveis    Responsavel[]
+  matriculas      Matricula[]
+  frequencias     Frequencia[]
+  notas           Nota[]
+  competicoes     Competicao[]
+
+  @@index([environment, poloId])
+  @@map("alunos")
+}
+
+model Responsavel {
+  id          String   @id @default(cuid())
+  alunoId     String
+  nome        String
+  parentesco  String
+  telefone    String?
+  email       String?
+  createdAt   DateTime @default(now())
+
+  aluno       Aluno    @relation(fields: [alunoId], references: [id], onDelete: Cascade)
+
+  @@map("responsaveis")
+}
+
+model Matricula {
+  id              String          @id @default(cuid())
+  alunoId         String
+  turmaId         String
+  status          String          @default("PRE_MATRICULA") // PRE_MATRICULA, PENDENTE_DOCUMENTOS, ATIVA, INATIVA, CANCELADA, EVADIDA
+  dataMatricula   DateTime        @default(now())
+  dataAtivacao    DateTime?
+  motivoCancel    String?
+  operadorId      String?
+  environment     String
+  observacoes     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  aluno           Aluno           @relation(fields: [alunoId], references: [id])
+  turma           Turma           @relation(fields: [turmaId], references: [id])
+  operador        User?           @relation("MatriculaOperador", fields: [operadorId], references: [id])
+  documentos      MatriculaDocumento[]
+  pendencias      Pendencia[]
+
+  @@index([environment, status])
+  @@index([alunoId])
+  @@map("matriculas")
+}
+
+model MatriculaDocumento {
+  id           String    @id @default(cuid())
+  matriculaId  String
+  tipo         String
+  url          String?
+  entregue     Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+
+  matricula    Matricula @relation(fields: [matriculaId], references: [id], onDelete: Cascade)
+
+  @@map("matricula_documentos")
+}
+
+model Frequencia {
+  id           String   @id @default(cuid())
+  alunoId      String
+  turmaId      String
+  professorId  String
+  data         DateTime
+  status       String   // PRESENTE, FALTA, FALTA_JUSTIFICADA, ATRASO
+  justificativa String?
+  environment  String
+  createdAt    DateTime @default(now())
+
+  aluno        Aluno    @relation(fields: [alunoId], references: [id])
+  turma        Turma    @relation(fields: [turmaId], references: [id])
+  professor    User     @relation("FrequenciaProfessor", fields: [professorId], references: [id])
+
+  @@unique([alunoId, turmaId, data])
+  @@index([environment, data])
+  @@index([turmaId, data])
+  @@map("frequencias")
+}
+
+model Nota {
+  id          String   @id @default(cuid())
+  alunoId     String
+  disciplina  String
+  valor       Float
+  periodo     String
+  environment String
+  createdAt   DateTime @default(now())
+
+  aluno       Aluno    @relation(fields: [alunoId], references: [id])
+
+  @@index([environment, alunoId])
+  @@map("notas")
+}
+
+model Competicao {
+  id          String   @id @default(cuid())
+  alunoId     String
+  nome        String
+  data        DateTime
+  resultado   String?
+  colocacao   Int?
+  environment String
+  createdAt   DateTime @default(now())
+
+  aluno       Aluno    @relation(fields: [alunoId], references: [id])
+
+  @@map("competicoes")
+}
+
+model Jornada {
+  id          String   @id @default(cuid())
+  userId      String
+  action      String   // START | STOP
+  timestamp   DateTime @default(now())
+  latitude    Float?
+  longitude   Float?
+  environment String
+
+  user        User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, timestamp])
+  @@map("jornadas")
+}
+
+model Material {
+  id           String   @id @default(cuid())
+  titulo       String
+  descricao    String?
+  url          String
+  categoria    String?
+  environment  String
+  publicoAlvo  String?
+  createdAt    DateTime @default(now())
+
+  @@index([environment, publicoAlvo])
+  @@map("materiais")
+}
+
+model Pendencia {
+  id             String    @id @default(cuid())
+  titulo         String
+  descricao      String?
+  modulo         String
+  referenciaId   String?
+  matriculaId    String?
+  status         String    @default("ABERTA")   // ABERTA, EM_ANDAMENTO, RESOLVIDA, CANCELADA
+  prioridade     String    @default("MEDIA")    // BAIXA, MEDIA, ALTA, CRITICA
+  responsavelId  String?
+  environment    String
+  prazo          DateTime?
+  resolvidaEm    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  responsavel    User?                @relation("PendenciaResponsavel", fields: [responsavelId], references: [id])
+  matricula      Matricula?           @relation(fields: [matriculaId], references: [id])
+  historico      PendenciaHistorico[]
+
+  @@index([environment, status, prioridade])
+  @@index([responsavelId, status])
+  @@map("pendencias")
+}
+
+model PendenciaHistorico {
+  id           String    @id @default(cuid())
+  pendenciaId  String
+  acao         String
+  detalhes     String?
+  autor        String?
+  createdAt    DateTime  @default(now())
+
+  pendencia    Pendencia @relation(fields: [pendenciaId], references: [id], onDelete: Cascade)
+
+  @@map("pendencia_historico")
+}
+
+model Log {
+  id          String   @id @default(cuid())
+  userId      String?
+  acao        String
+  entidade    String
+  entidadeId  String?
+  detalhes    String?  // JSON serializado (SQLite não tem tipo Json)
+  ip          String?
+  userAgent   String?
+  environment String?
+  createdAt   DateTime @default(now())
+
+  user        User?    @relation(fields: [userId], references: [id])
+
+  @@index([entidade, entidadeId])
+  @@index([userId, createdAt])
+  @@map("logs")
+}
